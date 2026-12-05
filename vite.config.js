@@ -78,6 +78,7 @@ function fullstackApiPlugin() {
         nutriScore: analysis.nutriScore,
         advice: analysis.advice,
         latencyMs: analysis.latencyMs,
+        modelUsed: analysis.modelUsed || null,
         source: analysis.source,
         items: detectedItems
       });

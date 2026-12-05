@@ -16,8 +16,11 @@ export default function SettingsModal({ isOpen, onClose, onKeySaved, onOpenOnboa
 
   if (!isOpen) return null;
 
+  const sanitize = (k) => String(k || '').trim().replace(/^["']+|["']+$/g, '').trim();
+
   const handleTestKey = async () => {
-    if (!apiKey.trim()) {
+    const clean = sanitize(apiKey);
+    if (!clean) {
       setTestResult({ ok: false, message: 'Veuillez renseigner une clé API.' });
       return;
     }
@@ -25,9 +28,20 @@ export default function SettingsModal({ isOpen, onClose, onKeySaved, onOpenOnboa
     setTestResult(null);
 
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`);
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(clean)}`);
       if (res.ok) {
-        setTestResult({ ok: true, message: '✅ Clé Google Gemini valide et connectée avec succès !' });
+        const data = await res.json().catch(() => ({}));
+        const available = (data.models || [])
+          .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map(m => String(m.name || '').replace(/^models\//, ''))
+          .filter(n => n.includes('gemini') && n.includes('flash') && !n.includes('tts') && !n.includes('audio'));
+        const preferred = available.find(n => n.includes('3.8') || n.includes('3.6') || n.includes('3.5')) || available[0];
+        setTestResult({
+          ok: true,
+          message: preferred
+            ? `✅ Clé Google Gemini valide ! Modèle actif prêt : ${preferred}`
+            : '✅ Clé Google Gemini valide et connectée avec succès !'
+        });
       } else {
         const err = await res.json().catch(() => ({}));
         setTestResult({ ok: false, message: `❌ Échec : ${err.error?.message || res.statusText}` });
@@ -40,7 +54,7 @@ export default function SettingsModal({ isOpen, onClose, onKeySaved, onOpenOnboa
   };
 
   const handleSave = () => {
-    const cleanKey = apiKey.trim();
+    const cleanKey = sanitize(apiKey);
     if (cleanKey) {
       localStorage.setItem('nutrivision_gemini_key', cleanKey);
     } else {
@@ -54,7 +68,7 @@ export default function SettingsModal({ isOpen, onClose, onKeySaved, onOpenOnboa
     setApiKey('');
     localStorage.removeItem('nutrivision_gemini_key');
     if (onKeySaved) onKeySaved('');
-    setTestResult({ ok: true, message: 'Clé effacée. Moteur CIQUAL Local réactivé.' });
+    setTestResult({ ok: true, message: 'Clé effacée. Ajoutez une clé Gemini pour réactiver l’analyse photo par IA.' });
   };
 
   return (
@@ -78,9 +92,9 @@ export default function SettingsModal({ isOpen, onClose, onKeySaved, onOpenOnboa
         <div className="bg-slate-900/60 p-3 rounded-xl border border-white/5 space-y-1">
           <span className="text-[11px] text-slate-400 block">Moteur d'analyse actif :</span>
           <div className="flex items-center gap-2">
-            <span className={`w-2.5 h-2.5 rounded-full ${apiKey ? 'bg-emerald-400 shadow-sm shadow-emerald-400' : 'bg-cyan-400'}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${apiKey ? 'bg-emerald-400 shadow-sm shadow-emerald-400' : 'bg-amber-400'}`} />
             <span className="text-xs font-bold text-white">
-              {apiKey ? 'Google Gemini 2.0 / 1.5 Flash (VLM Cloud)' : 'Moteur Vision Optique & CIQUAL Local (Sans clé)'}
+              {apiKey ? 'Google Gemini Vision (VLM Cloud + CIQUAL)' : 'Clé API Gemini requise pour l’analyse photo'}
             </span>
           </div>
         </div>
@@ -88,7 +102,7 @@ export default function SettingsModal({ isOpen, onClose, onKeySaved, onOpenOnboa
         {/* Input Clé Gemini */}
         <div className="space-y-2">
           <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-            <span>Clé API Google Gemini (Optionnelle - 100% Gratuite)</span>
+            <span>Clé API Google Gemini (Requise - 100% Gratuite)</span>
             <a
               href="https://aistudio.google.com/app/apikey"
               target="_blank"

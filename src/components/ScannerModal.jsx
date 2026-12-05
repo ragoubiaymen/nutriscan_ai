@@ -147,37 +147,60 @@ export default function ScannerModal({
         setImageSrc(compressed);
         startAnalysis(compressed, userComment);
       };
+      img.onerror = () => {
+        stopCamera();
+        setImageSrc(evt.target.result);
+        startAnalysis(evt.target.result, userComment);
+      };
       img.src = evt.target.result;
     };
     reader.readAsDataURL(file);
   };
 
+  const statusTimersRef = useRef([]);
+
+  const clearStatusTimers = () => {
+    statusTimersRef.current.forEach(id => clearTimeout(id));
+    statusTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearStatusTimers();
+  }, []);
+
   // Lancement du pipeline d'analyse IA
   const startAnalysis = async (imgData, comment, overrideKey = null) => {
+    clearStatusTimers();
     setStep('analyzing');
     setAnalysisError(null);
     setAnalyzingStatus('Détection multi-objets des composants...');
 
-    setTimeout(() => {
-      setAnalyzingStatus('Estimation volumétrique & calcul des portions...');
-    }, 900);
-
-    setTimeout(() => {
-      setAnalyzingStatus('Croisement avec la table nutritionnelle CIQUAL France...');
-    }, 1800);
+    statusTimersRef.current.push(
+      setTimeout(() => {
+        setAnalyzingStatus('Estimation volumétrique & calcul des portions...');
+      }, 900),
+      setTimeout(() => {
+        setAnalyzingStatus('Croisement avec la table nutritionnelle CIQUAL France...');
+      }, 1800)
+    );
 
     try {
-      const activeKey = overrideKey !== null ? overrideKey : (tempApiKey?.trim() || localStorage.getItem('nutrivision_gemini_key') || '');
-      if (activeKey && activeKey !== 'demo' && !localStorage.getItem('nutrivision_gemini_key')) {
+      const rawKey = overrideKey !== null
+        ? overrideKey
+        : (localStorage.getItem('nutrivision_gemini_key') || tempApiKey || '');
+      const activeKey = String(rawKey).trim().replace(/^["']+|["']+$/g, '').trim();
+      if (activeKey && !localStorage.getItem('nutrivision_gemini_key')) {
         localStorage.setItem('nutrivision_gemini_key', activeKey);
         setHasApiKey(true);
       }
       const result = await api.scanMeal(imgData, comment, activeKey);
+      clearStatusTimers();
       setScanResult(result);
       setInitialAiItems(JSON.parse(JSON.stringify(result.items || [])));
       setActiveItems(result.items || []);
       setStep('validation');
     } catch (err) {
+      clearStatusTimers();
       console.error("Erreur lors de l'analyse :", err);
       setAnalysisError(err.message || "Une erreur est survenue lors de l'analyse visuelle.");
       setStep('error');
@@ -503,9 +526,10 @@ export default function ScannerModal({
                     <button
                       type="button"
                       onClick={() => {
-                        const trimmed = tempApiKey.trim();
+                        const trimmed = tempApiKey.trim().replace(/^["']+|["']+$/g, '').trim();
                         if (trimmed) {
                           localStorage.setItem('nutrivision_gemini_key', trimmed);
+                          setTempApiKey(trimmed);
                           setHasApiKey(true);
                           startAnalysis(imageSrc, userComment, trimmed);
                         } else {
@@ -533,23 +557,37 @@ export default function ScannerModal({
                 </div>
               )}
 
-              {/* Actions de contournement & relance */}
+              {/* Actions de relance & saisie manuelle */}
               <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => startAnalysis(imageSrc, 'demo', 'demo')}
+                  onClick={() => startAnalysis(imageSrc, userComment)}
                   className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition flex items-center justify-center gap-2"
                 >
-                  <Sparkles className="w-4 h-4 text-emerald-400" />
-                  Tester avec le Mode Démo (CIQUAL)
+                  <RefreshCw className="w-4 h-4 text-emerald-400" />
+                  Réessayer l'analyse IA
                 </button>
                 <button
                   type="button"
-                  onClick={() => startAnalysis(imageSrc, userComment)}
+                  onClick={() => {
+                    setScanResult({
+                      isMeal: true,
+                      title: 'Saisie manuelle',
+                      confidence: 100,
+                      nutriScore: 'B',
+                      advice: 'Ajoutez manuellement les ingrédients de votre repas depuis la table CIQUAL.',
+                      source: 'manual-ciqual',
+                      items: []
+                    });
+                    setInitialAiItems([]);
+                    setActiveItems([]);
+                    setStep('validation');
+                    setShowAddModal(true);
+                  }}
                   className="w-full sm:w-auto py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold transition flex items-center justify-center gap-2"
                 >
-                  <RefreshCw className="w-4 h-4" />
-                  Réessayer
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                  Saisie manuelle CIQUAL
                 </button>
                 <button
                   type="button"
@@ -664,7 +702,13 @@ export default function ScannerModal({
                     {scanResult?.advice}
                   </p>
                   <div className="pt-2 border-t border-white/5 flex items-center justify-between text-[10px] text-slate-400">
-                    <span>Source : {scanResult?.source === 'gemini-vlm-ciqual' ? 'Gemini 2.0 VLM + CIQUAL' : 'Table CIQUAL France'}</span>
+                    <span>
+                      Source : {scanResult?.modelUsed
+                        ? `${scanResult.modelUsed} + CIQUAL`
+                        : (scanResult?.source === 'gemini-vlm-ciqual' || scanResult?.source === 'gemini-vlm'
+                          ? 'Gemini Vision VLM + CIQUAL'
+                          : 'Table CIQUAL France')}
+                    </span>
                     <span>Latence : {scanResult?.latencyMs || 840} ms</span>
                   </div>
                 </div>

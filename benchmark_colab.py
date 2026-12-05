@@ -39,8 +39,20 @@ except Exception:
 
 genai.configure(api_key=GEMINI_API_KEY)
 
-# Choix du modèle VLM recommandé pour NutriScan AI
-MODEL_NAME = "gemini-2.0-flash"  # Ou "gemini-1.5-flash"
+# Choix automatique du meilleur modèle VLM actif sur votre clé API
+AVAILABLE_FLASH = [
+    m.name.replace("models/", "")
+    for m in genai.list_models()
+    if "generateContent" in getattr(m, "supported_generation_methods", [])
+    and "gemini" in m.name.lower()
+    and "flash" in m.name.lower()
+    and "tts" not in m.name.lower()
+    and "audio" not in m.name.lower()
+]
+MODEL_NAME = next(
+    (m for m in ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"] if m in AVAILABLE_FLASH),
+    AVAILABLE_FLASH[0] if AVAILABLE_FLASH else "gemini-3.6-flash"
+)
 model = genai.GenerativeModel(MODEL_NAME)
 
 print(f" Modèle initialisé : {MODEL_NAME}")
